@@ -735,7 +735,8 @@ function buildPersonGeometry(detail = 1) {
 // ============================================================================
 const PACK_COLORS = [0x1f2a44, 0x1c1c1e, 0x55585d, 0xb8952a, 0x5e2430, 0x2f4a3a, 0x00274c, 0x3a3a3a];
 const MAIZE = 0xffcb05, MICHIGAN_BLUE = 0x00274c;
-const STYLE = { MAIZE_BLUE: 2, CASUAL: 4 }; // flags added to info.y (female 0/1) in a rig's pose
+const STYLE = { MAIZE_BLUE: 2, CASUAL: 4, WHITES: 8 }; // flags added to info.y (female 0/1) in a rig's pose
+const WHITES = 0xf1eee4; // cricket whites: shirt and trousers in cream white
 const COAT_COLORS = [0x2b3a52, 0x33332f, 0x8a6a44, 0x5a2f2f, 0x4f5238, 0x6a6a66, 0x222024, 0x7d3f22];
 const COAT_COLORS_F = [0x7a2630, 0xb89a72, 0x2e3e5c, 0x1f1d22, 0xc9c1b2, 0x5b6b4a, 0x8c5a7a, 0x3c3c40];
 const SHIRT_COLORS = [0xe8e6e0, 0xb8c4d8, 0xcfc8b8, 0x9aa7b8];
@@ -769,8 +770,10 @@ function createPersonMaterial(pose, detail = 1) {
   const base = int(instanceIndex).mul(STRIDE);
   const info = pose.element(base.add(STRIDE - 1)); // seed, female (+ style flags: STYLE), girth, hair
   // Lamp: female is the 1s bit of info.y, wearing maize or Michigan blue the 2s, dressed casually (no tailored jacket
-  // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out
+  // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out. The 8s are
+  // cricket whites (cricket-play.js): shirt and trousers in white, and no backpack
   const femaleOf = fract(info.y.mul(0.5)).mul(2.0);
+  const whites = step(7.5, info.y);
 
   mat.positionNode = Fn(() => {
     const skin = attribute('skin', 'vec4');
@@ -782,7 +785,7 @@ function createPersonMaterial(pose, detail = 1) {
       .add(attribute('femaleDelta', 'vec3').mul(femaleOf))
       .add(attribute('hairDelta', 'vec3').mul(hairAmount))
       .toVar();
-    const noPack = step(abs(skin.w.sub(PART.PACK)), 0.25).mul(step(PACK_SHARE, fract(sin(info.x.add(83.0).mul(12.9898)).mul(43758.5453))));
+    const noPack = step(abs(skin.w.sub(PART.PACK)), 0.25).mul(max(step(PACK_SHARE, fract(sin(info.x.add(83.0).mul(12.9898)).mul(43758.5453))), whites));
     p.assign(mix(p, vec3(0.0, 1.3, -0.05), noPack));
     const n = attribute('normal', 'vec3');
     const w = skin.z;
@@ -816,15 +819,17 @@ function createPersonMaterial(pose, detail = 1) {
   const skinCol = vertexStage(pickColorFromPalette(SKIN_COLORS, lane(17.0))).toVar();
   const hairCol = vertexStage(pickColorFromPalette(HAIR_COLORS, lane(3.0))).toVar();
   // (a maize or Michigan-blue jacket or hoodie: about two blue to every maize)
-  const coatCol = vertexStage(mix(
+  const coatCol = vertexStage(mix(mix(
     mix(pickColorFromPalette(COAT_COLORS, lane(29.0)), pickColorFromPalette(COAT_COLORS_F, lane(29.0)), female),
     mix(color(MAIZE), color(MICHIGAN_BLUE), step(0.36, lane(97.0))),
     maizeBlue
+  ), color(WHITES), whites)).toVar();
+  const shirtCol = vertexStage(mix(pickColorFromPalette(SHIRT_COLORS, lane(71.0)), color(WHITES), whites)).toVar();
+  const legsCol = vertexStage(mix(
+    mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female),
+    color(WHITES),
+    whites
   )).toVar();
-  const shirtCol = vertexStage(pickColorFromPalette(SHIRT_COLORS, lane(71.0))).toVar();
-  const legsCol = vertexStage(
-    mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female)
-  ).toVar();
   const bald = vertexStage(step(lane(41.0), 0.08).mul(float(1.0).sub(female))).toVar();
   // Lamp: a tailored jacket (lapels, shirt V) on about three in ten (the New York original's 58% was a Manhattan
   // office crowd's), on none in maize and blue, and on fewer on campus and in the neighbourhoods (`casual`)
@@ -840,7 +845,7 @@ function createPersonMaterial(pose, detail = 1) {
   ).toVar();
   const soleCol = vertexStage(mix(color(0x191816), color(0xd5d1c8), sneaker)).toVar();
   // Lamp: backpacks (their straps over the shoulders, front and back)
-  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE)).toVar();
+  const hasPack = vertexStage(step(lane(83.0), PACK_SHARE).mul(float(1.0).sub(whites))).toVar();
   const packCol = vertexStage(pickColorFromPalette(PACK_COLORS, lane(59.0))).toVar();
   const cuffCol = vertexStage(mix(coatCol.mul(0.72), shirtCol, tailored)).toVar();
   const roughnessVal = vertexStage(
@@ -1326,7 +1331,7 @@ class PersonRig {
     this.hold = 0; // Lamp: 1 holds an umbrella up in the right hand (solve)
   }
 
-  // Lamp: dressed by the PERSON_STYLE flags (maize and blue, casual), kept beside the female bit in the pose's info
+  // Lamp: dressed by the PERSON_STYLE flags (maize and blue, casual, cricket whites), kept beside the female bit in the pose's info
   setStyle(flags) {
     this.pose[(STRIDE - 1) * 4 + 1] = this.female + flags;
   }
